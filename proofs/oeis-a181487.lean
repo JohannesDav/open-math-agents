@@ -15,6 +15,9 @@ proper-divisor sum with an arbitrary fixed choice of divisors containing 1.
 
 GranvilleStrict.problem_one proves the strict density comparison for every positive threshold.
 
+GranvilleLevels.problem_two gives an absolute bound on the reciprocal sum of each
+exact divisor-sum level, uniform in both the level and the divisor selection.
+
 Write n = a*m with a supported on small primes and m having no prime below
 a larger cutoff. The divisors with full factor m give a multiple of m; all
 other divisors give a strictly positive remainder bounded by σ(a)(σ(m)-m).
@@ -1989,12 +1992,15 @@ theorem registered_of_paper : type_of% @OMA.S_oeis_a181487.main := by
 end SAbundantDensity
 
 namespace GranvilleLevels
-open SAbundantDensity Filter Topology
-open scoped Classical
-
 open Classical in
 def atLevel (α : ℝ) (T : Set ℕ) (n : ℕ) : Prop :=
   α*n = ((∑ d ∈ n.properDivisors.filter (fun d => d ∉ T), d : ℕ):ℝ)
+
+end GranvilleLevels
+
+namespace GranvilleLevels
+open SAbundantDensity Filter Topology
+open scoped Classical
 
 private def AvoidTrial (T : ℕ → Prop) (s c : ℝ) : Prop :=
   ∀ F : ℕ → Prop, LocalPred F → ∀ f : ℝ, Tendsto (freq F) atTop (𝓝 f) →
@@ -2110,6 +2116,459 @@ theorem density_zero {α : ℝ} (hα : 0 < α) {T : Set ℕ} (h1 : 1 ∉ T) :
   apply (div_lt_iff₀ hk0).2
   linarith only [(div_lt_iff₀ hε).mp hK]
 
+end GranvilleLevels
+
+namespace GranvilleLevels
+open scoped Classical
+
+/-- Sum of all selected divisors, including the argument when selected. -/
+noncomputable def selectedDivisorSum (T : Set ℕ) (m : ℕ) : ℕ :=
+  ∑ d ∈ m.divisors.filter (fun d => d ∉ T), d
+
+theorem selectedDivisorSum_pos {T : Set ℕ} {m : ℕ} (h1 : 1 ∉ T) (hm : 0 < m) :
+    0 < selectedDivisorSum T m := by
+  classical
+  have hmem : 1 ∈ m.divisors.filter (fun d => d ∉ T) :=
+    Finset.mem_filter.mpr ⟨Nat.mem_divisors.mpr ⟨one_dvd _, hm.ne'⟩, h1⟩
+  exact Finset.single_le_sum (f := fun d : ℕ => d) (fun _ _ => Nat.zero_le _) hmem
+
+theorem selectedDivisorSum_le_sq (m : ℕ) (T : Set ℕ) : selectedDivisorSum T m ≤ m^2 := by
+  classical
+  let s := m.divisors.filter (fun d => d ∉ T)
+  have hsub : s ⊆ Finset.Ioc 0 m := by
+    intro d hd
+    have ⟨hdm, hm⟩ := Nat.mem_divisors.mp (Finset.mem_filter.mp hd).1
+    exact Finset.mem_Ioc.mpr ⟨Nat.pos_of_dvd_of_pos hdm (Nat.pos_of_ne_zero hm),
+      Nat.le_of_dvd (Nat.pos_of_ne_zero hm) hdm⟩
+  have hcard : s.card ≤ m := by simpa using Finset.card_le_card hsub
+  calc
+    selectedDivisorSum T m ≤ ∑ _d ∈ s, m :=
+      Finset.sum_le_sum fun d hd => (Finset.mem_Ioc.mp (hsub hd)).2
+    _ = s.card * m := by simp
+    _ ≤ m^2 := by simpa only [pow_two] using Nat.mul_le_mul_right m hcard
+
+/-- Removing the full power of a prime isolates the selected divisors that
+survive reduction modulo that prime. Two equal levels supply the multiplier. -/
+theorem prime_dvd_level_mul_sum {α : ℝ} {T : Set ℕ} {n n0 p e m : ℕ}
+    (hn : atLevel α T n) (hn0 : atLevel α T n0) (hp : p.Prime) (he : 0 < e)
+    (hm : 0 < m) (hcop : p.Coprime m) (hfac : n = p^e*m) :
+    p ∣ n0 * selectedDivisorSum T m := by
+  classical
+  let s (k : ℕ) := k.properDivisors.filter (fun d => d ∉ T)
+  let a (k : ℕ) := ∑ d ∈ s k, d
+  change α*(n:ℝ) = (a n:ℝ) at hn
+  change α*(n0:ℝ) = (a n0:ℝ) at hn0
+  have hcross : n0 * a n = n * a n0 := by
+    exact_mod_cast (show (n0:ℝ) * (a n:ℝ) = (n:ℝ) * (a n0:ℝ) by rw [← hn, ← hn0]; ring)
+  have hpn : p ∣ n := by
+    rw [hfac]
+    exact dvd_mul_of_dvd_left (dvd_pow_self p he.ne') _
+  have hdiv : p ∣ n0 * a n := by
+    rw [hcross]
+    exact dvd_mul_of_dvd_left hpn _
+  have hmn : m < n := by
+    rw [hfac]
+    simpa using Nat.mul_lt_mul_of_pos_right (one_lt_pow₀ hp.one_lt he.ne') hm
+  have hfilter : (s n).filter (fun d => ¬ p ∣ d) = m.divisors.filter (fun d => d ∉ T) := by
+    ext d
+    simp only [s, Finset.mem_filter, Nat.mem_properDivisors, Nat.mem_divisors]
+    constructor
+    · rintro ⟨⟨⟨hd, _⟩, ht⟩, hpd⟩
+      rw [hfac] at hd
+      exact ⟨⟨((hp.coprime_iff_not_dvd.mpr hpd).symm.pow_right e).dvd_of_dvd_mul_left hd,
+        hm.ne'⟩, ht⟩
+    · rintro ⟨⟨hd, _⟩, ht⟩
+      refine ⟨⟨⟨hd.trans (by rw [hfac]; exact dvd_mul_left _ _), (Nat.le_of_dvd hm hd).trans_lt hmn⟩, ht⟩, ?_⟩
+      exact fun hpd => (hp.coprime_iff_not_dvd.mp hcop) (hpd.trans hd)
+  let b := ∑ d ∈ (s n).filter (fun d => p ∣ d), d
+  have hb : p ∣ b := Finset.dvd_sum fun d hd => (Finset.mem_filter.mp hd).2
+  have hadd : b + selectedDivisorSum T m = a n := by
+    simpa only [b, selectedDivisorSum, a, hfilter] using
+      Finset.sum_filter_add_sum_filter_not (s n) (fun d => p ∣ d) (fun d => d)
+  rw [← hadd, Nat.mul_add] at hdiv
+  exact (Nat.dvd_add_right (dvd_mul_of_dvd_right hb n0)).mp hdiv
+
+end GranvilleLevels
+
+namespace GranvilleLevels
+open Finset
+
+private lemma level_prime_count {a L : ℕ} (ha : 0 < a) (h : a ≤ 2^L) :
+    a.primeFactors.card ≤ L := by
+  apply (pow_le_pow_iff_right₀ (by decide : 1 < (2:ℕ))).mp
+  calc
+    2^a.primeFactors.card = ∏ _p ∈ a.primeFactors, (2:ℕ) := by simp
+    _ ≤ ∏ p ∈ a.primeFactors, p := prod_le_prod' fun p hp =>
+      (Nat.prime_of_mem_primeFactors hp).two_le
+    _ ≤ a := Nat.le_of_dvd ha (Nat.prod_primeFactors_dvd a)
+    _ ≤ _ := h
+
+private lemma level_harmonic {k : ℕ} (hk : 1 ≤ k) :
+    (∑ m ∈ Ioc 0 (2^(k+1) : ℕ), (m:ℝ)⁻¹) ≤ 3*k := by
+  have hs : Ioc 0 (2^(k+1)) = Icc 1 (2^(k+1) : ℕ) := by
+    ext i
+    simp only [mem_Ioc, mem_Icc]
+    omega
+  rw [hs]
+  have h := harmonic_le_one_add_log (2^(k+1))
+  simp only [harmonic_eq_sum_Icc, Rat.cast_sum, Rat.cast_inv, Rat.cast_natCast,
+    Nat.cast_pow, Nat.cast_ofNat, Real.log_pow, Nat.cast_add, Nat.cast_one] at h
+  have hk' : 1 ≤ (k:ℝ) := by exact_mod_cast hk
+  nlinarith [Real.log_two_lt_d9, mul_nonneg (by positivity : 0 ≤ (k:ℝ))
+    (show 0 ≤ 1-Real.log 2 by linarith [Real.log_two_lt_d9])]
+
+private lemma level_exponents {k m p : ℕ} (hk : 1 ≤ k) (hp : 2 ≤ p)
+    (hpk : k^4 < p) (E : ℕ) :
+    (∑ e ∈ range E, ((m*p^(e+1):ℕ):ℝ)⁻¹) ≤ (m:ℝ)⁻¹ * (2/(k:ℝ)^4) := by
+  have hk' : 0 < (k:ℝ) := by exact_mod_cast (by omega : 0 < k)
+  have hp' : (2:ℝ) ≤ p := by exact_mod_cast hp
+  have hinv : (p:ℝ)⁻¹ ≤ 1/2 := by
+    rw [one_div]
+    exact inv_anti₀ (by norm_num) hp'
+  have hinvk : (p:ℝ)⁻¹ ≤ ((k:ℝ)^4)⁻¹ :=
+    inv_anti₀ (by positivity) (by exact_mod_cast hpk.le)
+  calc
+    _ ≤ ∑ e ∈ range E, ((m:ℝ)⁻¹ * ((k:ℝ)^4)⁻¹) * (1/2:ℝ)^e := by
+      apply sum_le_sum
+      intro e _
+      rw [Nat.cast_mul, Nat.cast_pow, mul_inv_rev, ← inv_pow, pow_succ]
+      calc
+        _ = ((m:ℝ)⁻¹*(p:ℝ)⁻¹) * ((p:ℝ)⁻¹)^e := by ring
+        _ ≤ _ := mul_le_mul (mul_le_mul_of_nonneg_left hinvk (by positivity))
+          (pow_le_pow_left₀ (by positivity) hinv e) (by positivity) (by positivity)
+    _ = ((m:ℝ)⁻¹ * ((k:ℝ)^4)⁻¹) * ∑ e ∈ range E, (1/2:ℝ)^e := (mul_sum ..).symm
+    _ ≤ ((m:ℝ)⁻¹ * ((k:ℝ)^4)⁻¹) * 2 :=
+      mul_le_mul_of_nonneg_left (sum_geometric_two_le E) (by positivity)
+    _ = _ := by ring
+
+/-- A large prime dividing a fixed integer for each prime-free part gives a
+summable bound on the reciprocal mass of a dyadic block. -/
+theorem rough_block_bound {k : ℕ} (hk : 1 ≤ k) (s : Finset ℕ) (A : ℕ → ℕ)
+    (hA : ∀ m ∈ Ioc 0 (2^(k+1)), 0 < A m ∧ A m ≤ (2^(k+1))^3)
+    (hs : ∀ n ∈ s, ∃ m ∈ Ioc 0 (2^(k+1)), ∃ p ∈ (A m).primeFactors,
+      k^4 < p ∧ ∃ e : ℕ, n = m*p^(e+1) ∧ e ≤ 2^(k+1)) :
+    (∑ n ∈ s, (n:ℝ)⁻¹) ≤ 36/(k:ℝ)^2 := by
+  classical
+  let M := Ioc 0 (2^(k+1) : ℕ)
+  let P := fun m => (A m).primeFactors.filter (fun p => k^4 < p)
+  let E := 2^(k+1)+1
+  let W : Finset (Σ _m : ℕ, ℕ × ℕ) := M.sigma (fun m => P m ×ˢ range E)
+  let val : (Σ _m : ℕ, ℕ × ℕ) → ℕ := fun x => x.1*x.2.1^(x.2.2+1)
+  have hsub : s ⊆ W.image val := by
+    intro n hn
+    obtain ⟨m,hm,p,hp,hpk,e,rfl,he⟩ := hs n hn
+    refine mem_image.mpr ⟨⟨m,(p,e)⟩,?_,rfl⟩
+    exact mem_sigma.mpr ⟨hm,mem_product.mpr ⟨mem_filter.mpr ⟨hp,hpk⟩,
+      mem_range.mpr (Nat.lt_succ_of_le he)⟩⟩
+  have hc (m : ℕ) (hm : m ∈ M) : (P m).card ≤ 6*k := by
+    have h := level_prime_count (hA m hm).1 (L := (k+1)*3)
+      (by rw [pow_mul]; exact (hA m hm).2)
+    exact (card_filter_le ..).trans (by omega)
+  have hk' : 0 < (k:ℝ) := by exact_mod_cast (by omega : 0 < k)
+  calc
+    _ ≤ ∑ n ∈ W.image val, (n:ℝ)⁻¹ := sum_le_sum_of_subset_of_nonneg hsub (by intros; positivity)
+    _ ≤ ∑ x ∈ W, ((val x):ℝ)⁻¹ := sum_image_le_of_nonneg (by intros; positivity)
+    _ = ∑ m ∈ M, ∑ p ∈ P m, ∑ e ∈ range E, ((m*p^(e+1):ℕ):ℝ)⁻¹ := by
+      simp only [W, val, sum_sigma, sum_product]
+    _ ≤ ∑ m ∈ M, (m:ℝ)⁻¹ * (6*k*(2/(k:ℝ)^4)) := by
+      apply sum_le_sum
+      intro m hm
+      calc
+        _ ≤ ∑ _p ∈ P m, (m:ℝ)⁻¹ * (2/(k:ℝ)^4) := by
+          apply sum_le_sum
+          intro p hp
+          obtain ⟨hp',hpk⟩ := mem_filter.mp hp
+          exact level_exponents hk (Nat.prime_of_mem_primeFactors hp').two_le hpk E
+        _ = ((P m).card:ℝ) * ((m:ℝ)⁻¹ * (2/(k:ℝ)^4)) := by simp
+        _ ≤ (6*k:ℝ) * ((m:ℝ)⁻¹ * (2/(k:ℝ)^4)) :=
+          mul_le_mul_of_nonneg_right (by exact_mod_cast hc m hm) (by positivity)
+        _ = _ := by ring
+    _ = (∑ m ∈ M, (m:ℝ)⁻¹) * (6*k*(2/(k:ℝ)^4)) := (sum_mul ..).symm
+    _ ≤ (3*k:ℝ) * (6*k*(2/(k:ℝ)^4)) :=
+      mul_le_mul_of_nonneg_right (level_harmonic hk) (by positivity)
+    _ = _ := by field_simp [hk'.ne'] <;> ring
+
+end GranvilleLevels
+
+namespace GranvilleLevels
+
+open Filter Finset
+open scoped Topology Classical
+
+private noncomputable def weight : ℕ →* ℝ where
+  toFun n := (n : ℝ) ^ (-(7/8) : ℝ)
+  map_one' := by simp
+  map_mul' m n := by simp only [Nat.cast_mul, Real.mul_rpow (Nat.cast_nonneg m) (Nat.cast_nonneg n)]
+
+private lemma weight_nonneg (p : ℕ) : 0 ≤ weight p :=
+  Real.rpow_nonneg (Nat.cast_nonneg _) _
+
+private lemma weight_le_two {p : ℕ} (hp : p.Prime) : weight p ≤ weight 2 :=
+  by
+    change (p:ℝ) ^ (-(7/8):ℝ) ≤ ((2:ℕ):ℝ) ^ (-(7/8):ℝ)
+    exact Real.rpow_le_rpow_of_nonpos (by norm_num) (by exact_mod_cast hp.two_le) (by norm_num)
+
+private lemma weight_two_lt : weight 2 < 1 :=
+  by
+    change ((2:ℕ):ℝ) ^ (-(7/8):ℝ) < 1
+    exact Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (by norm_num)
+
+private lemma sum_weights {B : ℕ} (hB : 1 ≤ B) :
+    ∑ p ∈ (B+1).primesBelow, weight p ≤ 8*(B:ℝ)^(1/8:ℝ) := by
+  have hanti : AntitoneOn (fun x : ℝ => x ^ (-(7/8):ℝ)) (Set.Icc (1:ℕ) (B:ℝ)) := by
+    intro x hx y _ hxy
+    have hx1 : (1:ℝ) ≤ x := by simpa only [Nat.cast_one] using hx.1
+    exact Real.rpow_le_rpow_of_nonpos (zero_lt_one.trans_le hx1) hxy (by norm_num)
+  calc
+    _ ≤ ∑ p ∈ Ico (1+1) (B+1), weight p := by
+      apply sum_le_sum_of_subset_of_nonneg _ (fun p _ _ => weight_nonneg p)
+      intro p hp
+      exact mem_Ico.mpr ⟨(Nat.prime_of_mem_primesBelow hp).two_le,(Nat.mem_primesBelow.mp hp).1⟩
+    _ = ∑ i ∈ Ico 1 B, weight (i+1) := (sum_Ico_add' _ _ _ _).symm
+    _ ≤ ∫ x in (1:ℕ)..(B:ℝ), x ^ (-(7/8):ℝ) := hanti.sum_le_integral_Ico hB
+    _ ≤ _ := by
+      rw [integral_rpow (Or.inl (by norm_num))]
+      norm_num
+      <;> linarith
+
+private lemma rankin_product {B : ℕ} (hB : 1 ≤ B) :
+    ∏ p ∈ (B+1).primesBelow, (1-weight p)⁻¹ ≤
+      Real.exp ((1-weight 2)⁻¹*(8*(B:ℝ)^(1/8:ℝ))) := by
+  let c := (1-weight 2)⁻¹
+  have hc : 0 ≤ c := inv_nonneg.mpr (sub_pos.mpr weight_two_lt).le
+  have hunit : (1-weight 2)*c = 1 := mul_inv_cancel₀ (sub_pos.mpr weight_two_lt).ne'
+  calc
+    _ ≤ ∏ p ∈ (B+1).primesBelow, Real.exp (c*weight p) := by
+      apply Finset.prod_le_prod
+      · intro p hp
+        exact inv_nonneg.mpr (sub_nonneg.mpr ((weight_le_two (Nat.prime_of_mem_primesBelow hp)).trans weight_two_lt.le))
+      intro p hp
+      have hw := weight_le_two (Nat.prime_of_mem_primesBelow hp)
+      have hpos : 0 < 1-weight p := sub_pos.mpr (hw.trans_lt weight_two_lt)
+      have hc1 : 1 ≤ c*(1-weight p) := by
+        calc
+          _ = (1-weight 2)*c := hunit.symm
+          _ ≤ (1-weight p)*c := mul_le_mul_of_nonneg_right (by linarith) hc
+          _ = _ := mul_comm ..
+      apply le_trans _ (Real.add_one_le_exp _)
+      rw [← one_div, div_le_iff₀ hpos]
+      nlinarith only [mul_le_mul_of_nonneg_right hc1 (weight_nonneg p)]
+    _ = Real.exp (c*(∑ p ∈ (B+1).primesBelow, weight p)) := by rw [mul_sum,Real.exp_sum]
+    _ ≤ _ := Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left (sum_weights hB) hc)
+
+private lemma smooth_weight_sum {B : ℕ} (hB : 1 ≤ B) (s : Finset ℕ)
+    (hs : ∀ n ∈ s, n ∈ Nat.smoothNumbers (B+1)) :
+    ∑ n ∈ s, weight n ≤ Real.exp ((1-weight 2)⁻¹*(8*(B:ℝ)^(1/8:ℝ))) := by
+  classical
+  have h := (EulerProduct.summable_and_hasSum_smoothNumbers_prod_primesBelow_geometric
+    (f := weight) (fun {p} hp => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (weight_nonneg _)]
+      exact (weight_le_two hp).trans_lt weight_two_lt) (B+1)).2
+  rw [← sum_subtype_of_mem weight hs]
+  exact (sum_le_hasSum _ (fun (n : Nat.smoothNumbers (B+1)) _ => weight_nonneg n.val) h).trans (rankin_product hB)
+
+private noncomputable def smoothBlock (k : ℕ) : Finset ℕ :=
+  (Ico ((2:ℕ)^k) (2^(k+1))).filter (fun n => ∀ p ∈ n.primeFactors, p ≤ k^4)
+
+private lemma rankin_block (k : ℕ) (hk : 1 ≤ k) :
+    ∑ n ∈ smoothBlock k, (n:ℝ)⁻¹ ≤
+      Real.exp ((k:ℝ)*(-(Real.log 2)/8) + (1-weight 2)⁻¹*8*Real.sqrt k) := by
+  let a := Real.exp ((k:ℝ)*(-(Real.log 2)/8))
+  have hw := smooth_weight_sum (B := k^4) (Nat.one_le_pow _ _ hk) (smoothBlock k) (by
+    intro n hn
+    obtain ⟨hi,hp⟩ := mem_filter.mp hn
+    exact Nat.mem_smoothNumbers_of_primeFactors_subset
+      (Nat.ne_of_gt ((by positivity : 0 < 2^k).trans_le (mem_Ico.mp hi).1))
+      (fun p h => mem_range.mpr (Nat.lt_succ_of_le (hp p h))))
+  have he : (((k^4:ℕ):ℝ))^(1/8:ℝ) = Real.sqrt k := by
+    rw [Nat.cast_pow, ← Real.rpow_natCast_mul (Nat.cast_nonneg k), Real.sqrt_eq_rpow]
+    norm_num
+  rw [he] at hw
+  calc
+    _ ≤ ∑ n ∈ smoothBlock k, a * weight n := by
+      apply sum_le_sum
+      intro n hn
+      have hkn : (2:ℝ)^k ≤ n := by exact_mod_cast (mem_Ico.mp (mem_filter.mp hn).1).1
+      have hn0 : 0 < (n:ℝ) := lt_of_lt_of_le (by positivity) hkn
+      have hh := Real.rpow_le_rpow_of_nonpos (by positivity : 0 < (2:ℝ)^k) hkn
+        (by norm_num : (-(1/8):ℝ) ≤ 0)
+      have heq : ((2:ℝ)^k)^(-(1/8):ℝ) = a := by
+        rw [Real.rpow_def_of_pos (by positivity),Real.log_pow]
+        dsimp [a]
+        congr 1
+        ring
+      rw [heq] at hh
+      calc
+        (n:ℝ)⁻¹ = (n:ℝ)^(-(1/8):ℝ)*weight n := by
+          change _ = (n:ℝ)^(-(1/8):ℝ)*(n:ℝ)^(-(7/8):ℝ)
+          rw [← Real.rpow_add hn0]
+          norm_num [Real.rpow_neg_one]
+        _ ≤ _ := mul_le_mul_of_nonneg_right hh (weight_nonneg n)
+    _ = a*(∑ n ∈ smoothBlock k, weight n) := (mul_sum ..).symm
+    _ ≤ _ := by
+      apply (mul_le_mul_of_nonneg_left hw (Real.exp_pos _).le).trans
+      rw [← Real.exp_add]
+      apply le_of_eq
+      congr 1
+      ring
+
+/-- The reciprocal mass of the integers in each dyadic block whose prime factors
+are at most the fourth power of the block index forms a summable sequence. -/
+theorem summable_smooth_block : Summable (fun k : ℕ =>
+    ∑ n ∈ (Finset.Ico ((2:ℕ)^k) (2^(k+1))).filter (fun n => ∀ p ∈ n.primeFactors, p ≤ k^4),
+      (n:ℝ)⁻¹) := by
+  let a := Real.log 2/16
+  have ha : 0 < a := div_pos (Real.log_pos (by norm_num)) (by norm_num)
+  let C := (1-weight 2)⁻¹*8
+  have hlarge := ((Real.tendsto_sqrt_atTop.comp tendsto_natCast_atTop_atTop).eventually_ge_atTop (C/a))
+  apply (Real.summable_exp_nat_mul_iff.mpr (neg_lt_zero.mpr ha)).of_norm_bounded_eventually_nat
+  filter_upwards [hlarge,eventually_ge_atTop 1] with k hk hk1
+  change C/a ≤ Real.sqrt k at hk
+  change ‖∑ n ∈ smoothBlock k, (n:ℝ)⁻¹‖ ≤ _
+  rw [Real.norm_eq_abs, abs_of_nonneg (sum_nonneg (fun n _ => by positivity))]
+  refine (rankin_block k hk1).trans (Real.exp_le_exp.mpr ?_)
+  have hm := mul_le_mul_of_nonneg_right ((div_le_iff₀ ha).mp hk) (Real.sqrt_nonneg (k:ℝ))
+  have hs := Real.sq_sqrt (Nat.cast_nonneg k)
+  change (k:ℝ)*(-(Real.log 2)/8) + C*Real.sqrt k ≤ (k:ℝ)*(-a)
+  dsimp only [a] at hm ⊢
+  nlinarith only [hm,congrArg (fun x : ℝ => x*(Real.log 2/16)) hs]
+
+end GranvilleLevels
+
+namespace GranvilleBlocks
+open Finset Filter
+open scoped Classical
+
+noncomputable section
+private lemma dyadic_sum {f g : ℕ → ℝ}
+    (hbase : ∑ n ∈ range 2, f n ≤ 1)
+    (hb : ∀ k, 1 ≤ k → ∑ n ∈ Ico (2^k) (2^(k+1)), f n ≤ g k)
+    (hg : ∀ k, 0 ≤ g k) (j : ℕ) :
+    ∑ n ∈ range (2^(j+1)), f n ≤ 1 + ∑ k ∈ range (j+1), g k := by
+  induction j with
+  | zero => simpa using hbase.trans (show 1 ≤ 1 + g 0 by linarith [hg 0])
+  | succ j ih =>
+    have h := hb (j+1) (by omega)
+    have hle : (2:ℕ)^(j+1) ≤ 2^(j+1+1) := by rw [pow_succ]; omega
+    have ht := Finset.sum_range_add_sum_Ico f hle
+    rw [←ht, Finset.sum_range_succ (f := g)]
+    linarith
+
+theorem uniform_bound {f g : ℕ → ℝ}
+    (hf : ∀ n, 0 ≤ f n) (hg : ∀ k, 0 ≤ g k) (hs : Summable g)
+    (hbase : ∑ n ∈ range 2, f n ≤ 1)
+    (hb : ∀ k, 1 ≤ k → ∑ n ∈ Ico (2^k) (2^(k+1)), f n ≤ g k) :
+    Summable f ∧ (∑' n, f n) ≤ 1 + ∑' k, g k := by
+  have hbound (s : Finset ℕ) : ∑ n ∈ s, f n ≤ 1 + ∑' k, g k := by
+    let j := s.sup id
+    have hsub : s ⊆ range (2^(j+1)) := by
+      intro n hn
+      have hnj : n ≤ j := Finset.le_sup (f := id) hn
+      have hj := Nat.lt_two_pow_self (n := j+1)
+      exact mem_range.mpr (by omega)
+    calc
+      _ ≤ ∑ n ∈ range (2^(j+1)), f n := sum_le_sum_of_subset_of_nonneg hsub (fun n _ _ => hf n)
+      _ ≤ _ := (dyadic_sum hbase hb hg j).trans (add_le_add_right (hs.sum_le_tsum _ (fun n _ => hg n)) _)
+  have hs' := summable_of_sum_le hf hbound
+  exact ⟨hs',hs'.tsum_le_of_sum_le hbound⟩
+
+end
+end GranvilleBlocks
+
+namespace GranvilleLevels
+open Finset Filter
+open scoped Classical
+
+noncomputable section
+private def selectedMass (T : Set ℕ) (α : ℝ) (n : ℕ) : ℝ :=
+  if atLevel α T n then (n:ℝ)⁻¹ else 0
+
+private def isSmall (k n : ℕ) : Prop := ∀ p ∈ n.primeFactors, p ≤ k^4
+private def smallMass (k : ℕ) : ℝ :=
+  ∑ n ∈ (Ico (2^k) (2^(k+1))).filter (isSmall k), (n:ℝ)⁻¹
+
+private lemma rough_witness {k n n0 : ℕ} {T : Set ℕ} {α : ℝ} (hT : 1 ∉ T)
+    (hn : n ∈ Ico (2^k) (2^(k+1))) (hn0 : n0 ∈ Ico (2^k) (2^(k+1)))
+    (hlev : atLevel α T n) (hlev0 : atLevel α T n0) (hlarge : ¬isSmall k n) :
+    ∃ m ∈ Ioc 0 (2^(k+1)), ∃ p ∈ (n0 * selectedDivisorSum T m).primeFactors,
+      k^4 < p ∧ ∃ e : ℕ, n = m*p^(e+1) ∧ e ≤ 2^(k+1) := by
+  change ¬∀ p ∈ n.primeFactors, p ≤ k^4 at hlarge
+  push_neg at hlarge
+  obtain ⟨p,hp,hbig⟩ := hlarge
+  obtain ⟨hprime,hdiv,hnz⟩ := Nat.mem_primeFactors.mp hp
+  let m := ordCompl[p] n
+  have hm : 0 < m := Nat.ordCompl_pos _ hnz
+  have hcop : p.Coprime m := Nat.coprime_ordCompl hprime hnz
+  have hfac : n = p^(n.factorization p)*m := (Nat.ordProj_mul_ordCompl_eq_self n p).symm
+  have hpos := hprime.factorization_pos_of_dvd hnz hdiv
+  have hdiv' := prime_dvd_level_mul_sum hlev hlev0 hprime hpos hm hcop hfac
+  have hn0pos : 0 < n0 := lt_of_lt_of_le (by positivity : 0 < (2:ℕ)^k) (mem_Ico.mp hn0).1
+  have hprod := Nat.mul_pos hn0pos (selectedDivisorSum_pos hT hm)
+  have hmle : m ≤ n := Nat.ordCompl_le n p
+  refine ⟨m,mem_Ioc.mpr ⟨hm,hmle.trans (mem_Ico.mp hn).2.le⟩,p,
+    Nat.mem_primeFactors.mpr ⟨hprime,hdiv',hprod.ne'⟩,hbig,n.factorization p-1,?_,?_⟩
+  · rw [Nat.sub_add_cancel hpos, mul_comm]; exact hfac
+  · have hbound : n.factorization p ≤ n := Nat.factorization_le_of_le_pow
+          (le_trans (by exact Nat.lt_two_pow_self.le) (Nat.pow_le_pow_left hprime.two_le n))
+    exact (Nat.sub_le _ _).trans (hbound.trans (mem_Ico.mp hn).2.le)
+
+private theorem selected_block {T : Set ℕ} (hT : 1 ∉ T) (α : ℝ) {k : ℕ} (hk : 1 ≤ k) :
+    ∑ n ∈ Ico (2^k) (2^(k+1)), selectedMass T α n ≤ smallMass k + 36/(k:ℝ)^2 := by
+  classical
+  let I := Ico (2^k) (2^(k+1) : ℕ)
+  let s := I.filter (fun n => atLevel α T n ∧ ¬isSmall k n)
+  have hs : ∑ n ∈ s, (n:ℝ)⁻¹ ≤ 36/(k:ℝ)^2 := by
+    by_cases hex : s.Nonempty
+    · obtain ⟨n0,hn0⟩ := hex
+      obtain ⟨hn0I,h0,_⟩ := mem_filter.mp hn0
+      have hp : 0 < n0 := lt_of_lt_of_le (by positivity : 0 < (2:ℕ)^k) (mem_Ico.mp hn0I).1
+      apply rough_block_bound hk s (fun m => n0*selectedDivisorSum T m)
+      · intro m hm
+        have hh := mem_Ioc.mp hm
+        refine ⟨Nat.mul_pos hp (selectedDivisorSum_pos hT hh.1),?_⟩
+        calc n0 * selectedDivisorSum T m ≤ (2^(k+1))*((2^(k+1))^2) :=
+               Nat.mul_le_mul (mem_Ico.mp hn0I).2.le ((selectedDivisorSum_le_sq _ _).trans
+                 (Nat.pow_le_pow_left hh.2 2))
+             _ = _ := by ring
+      · intro n hn
+        obtain ⟨hI,hlev,hlarge⟩ := mem_filter.mp hn
+        exact rough_witness hT hI hn0I hlev h0 hlarge
+    · rw [Finset.not_nonempty_iff_eq_empty.mp hex]; simp; positivity
+  calc
+    _ ≤ (∑ n ∈ I, if isSmall k n then (n:ℝ)⁻¹ else 0) +
+         ∑ n ∈ I, if atLevel α T n ∧ ¬isSmall k n then (n:ℝ)⁻¹ else 0 := by
+        rw [← sum_add_distrib]
+        apply sum_le_sum
+        intro n _
+        by_cases h : atLevel α T n <;> by_cases h' : isSmall k n <;>
+          simp [selectedMass,h,h',inv_nonneg]
+    _ ≤ _ := by simpa only [← Finset.sum_filter, smallMass, s, I] using
+                    add_le_add_right hs (smallMass k)
+
+/-- De Koninck and Ivić, Problem 2. One constant bounds every exact level,
+uniformly over both the real level and the selection of divisors containing 1. -/
+theorem problem_two : ∃ C : ℝ, ∀ (T : Set ℕ), 1 ∉ T → ∀ α : ℝ,
+    Summable (fun n : ℕ => if atLevel α T n then (n:ℝ)⁻¹ else 0) ∧
+    (∑' n : ℕ, if atLevel α T n then (n:ℝ)⁻¹ else 0) ≤ C := by
+  let g := fun k : ℕ => smallMass k + 36/(k:ℝ)^2
+  have hg (k : ℕ) : 0 ≤ g k := by dsimp [g,smallMass]; positivity
+  have hsum : Summable g := by
+    have h : Summable (fun k : ℕ => ((k:ℝ)^2)⁻¹) := Real.summable_nat_pow_inv.mpr (by norm_num)
+    have h₁ : Summable smallMass := by
+      apply summable_smooth_block.congr
+      intro k
+      apply Finset.sum_congr _ (fun _ _ => rfl)
+      ext n
+      simp [isSmall]
+    have h₂ : Summable (fun k : ℕ => 36/(k:ℝ)^2) := by
+      simpa only [div_eq_mul_inv] using h.mul_left 36
+    exact h₁.add h₂
+  refine ⟨1+∑' k, g k, fun T hT α => ?_⟩
+  have hn (n : ℕ) : 0 ≤ selectedMass T α n := by unfold selectedMass; split_ifs <;> positivity
+  apply GranvilleBlocks.uniform_bound hn hg hsum
+  · simp [selectedMass, Finset.sum_range_succ]; split_ifs <;> norm_num
+  · exact fun _ hk => selected_block hT α hk
+end
 end GranvilleLevels
 
 namespace GranvilleWitness
